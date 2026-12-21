@@ -1,0 +1,197 @@
+{
+  "info": {
+    "name": "ВышМаркет API Gateway",
+    "description": "Коллекция запросов для проверки микросервисов «ВышМаркет» (КПО ДЗ-4): Payments Service и Orders Service.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "user_id",
+      "value": "student-demo"
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check (Gateway + сервисы)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": ["{{base_url}}"],
+          "path": ["health"]
+        }
+      }
+    },
+    {
+      "name": "2. Payments — Создать счёт пользователя",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/accounts",
+          "host": ["{{base_url}}"],
+          "path": ["accounts"]
+        },
+        "description": "Создаёт счёт с балансом 0.00. Повторный запрос для того же user_id вернёт 409 Conflict."
+      }
+    },
+    {
+      "name": "3. Payments — Пополнить счёт",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 500\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/accounts/topup",
+          "host": ["{{base_url}}"],
+          "path": ["accounts", "topup"]
+        }
+      }
+    },
+    {
+      "name": "4. Payments — Посмотреть баланс счёта",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/accounts/balance",
+          "host": ["{{base_url}}"],
+          "path": ["accounts", "balance"]
+        }
+      }
+    },
+    {
+      "name": "5. Orders — Создать заказ (асинхронная оплата)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Статус 201 Created', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "const data = pm.response.json();",
+              "if (data.id) {",
+              "    pm.collectionVariables.set('order_id', data.id);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 120,\n  \"description\": \"Кружка «Я сдал КПО»\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/orders",
+          "host": ["{{base_url}}"],
+          "path": ["orders"]
+        },
+        "description": "Создаёт заказ в статусе NEW и кладёт задачу оплаты в Transactional Outbox. Через ~0.5с статус обновится на FINISHED или CANCELLED."
+      }
+    },
+    {
+      "name": "6. Orders — Список заказов пользователя",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/orders",
+          "host": ["{{base_url}}"],
+          "path": ["orders"]
+        }
+      }
+    },
+    {
+      "name": "7. Orders — Статус отдельного заказа",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/orders/{{order_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["orders", "{{order_id}}"]
+        }
+      }
+    },
+    {
+      "name": "8. Orders — Заказ дороже баланса (проверка CANCELLED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User-Id",
+            "value": "{{user_id}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 99999,\n  \"description\": \"Термос «Горячий фикс» (проверка отказа)\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/orders",
+          "host": ["{{base_url}}"],
+          "path": ["orders"]
+        }
+      }
+    }
+  ]
+}

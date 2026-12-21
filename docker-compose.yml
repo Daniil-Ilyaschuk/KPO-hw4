@@ -1,0 +1,120 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: vyshmarket_rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  orders_db:
+    image: postgres:16-alpine
+    container_name: vyshmarket_orders_db
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+      POSTGRES_DB: orders
+    volumes:
+      - orders_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  payments_db:
+    image: postgres:16-alpine
+    container_name: vyshmarket_payments_db
+    environment:
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+      POSTGRES_DB: payments
+    volumes:
+      - payments_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  payments_service:
+    build:
+      context: ./payments_service
+    container_name: vyshmarket_payments_service
+    environment:
+      DATABASE_URL: postgresql://payments:payments@payments_db:5432/payments
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      PAYMENT_REQUESTS_QUEUE: payment_requests
+      POLL_INTERVAL_SECONDS: "0.25"
+    ports:
+      - "8002:8002"
+    depends_on:
+      payments_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  orders_service:
+    build:
+      context: ./orders_service
+    container_name: vyshmarket_orders_service
+    environment:
+      DATABASE_URL: postgresql://orders:orders@orders_db:5432/orders
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      PAYMENT_RESULTS_QUEUE: payment_results
+      POLL_INTERVAL_SECONDS: "0.25"
+    ports:
+      - "8001:8001"
+    depends_on:
+      orders_db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api_gateway:
+    build:
+      context: ./api_gateway
+    container_name: vyshmarket_api_gateway
+    environment:
+      ORDERS_SERVICE_URL: http://orders_service:8001
+      PAYMENTS_SERVICE_URL: http://payments_service:8002
+      HTTP_TIMEOUT_SECONDS: "10"
+    ports:
+      - "8000:8000"
+    depends_on:
+      orders_service:
+        condition: service_healthy
+      payments_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  rabbitmq_data:
+  orders_pgdata:
+  payments_pgdata:
